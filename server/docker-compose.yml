@@ -1,0 +1,22 @@
+services:
+  floriserver:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: floriserver:1.0.0
+    container_name: floriserver
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${FLORI_PORT:-8080}:8080"
+    environment:
+      TZ: Asia/Shanghai
+      FLORI_CONFIG_PATH: /app/data/config.json
+      # 可按需取消注释（或写入同目录 .env 文件）覆盖默认配置：
+      # FLORI_ADMIN_PASSWORD: ${FLORI_ADMIN_PASSWORD:-floriserver}
+      # FLORI_STRICT_LC_SIGN: "false"
+      # FLORI_LOG_UNMATCHED: "true"
+      # FLORI_AUTO_SEED: "true"
+    volumes:
+      - ./Tables:/app/Tables:ro
+      - ./data:/app/data
