@@ -606,11 +606,25 @@ class SaveAdminService:
     ) -> dict[str, Any]:
         bundle_user: dict[str, Any] = {}
         bundle_pi: dict[str, Any] = {}
+        parsed_json: Any = None
+        json_parse_exc: Exception | None = None
         if gamesave_bytes.lstrip().startswith(b"{"):
             try:
                 parsed_json = json.loads(gamesave_bytes.decode("utf-8"))
-            except Exception as exc:
-                raise AppError(f"存档 JSON 解析失败: {exc}", status_code=400) from exc
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                # Random AES-CBC IV may start with 0x7b ('{'); fall back to decryption when possible.
+                json_parse_exc = exc
+                if not resolved_src_oid:
+                    try:
+                        self.save_codec.decrypt_settings_save(gamesave_bytes)
+                    except Exception:
+                        raise AppError(f"存档 JSON 解析失败: {exc}", status_code=400) from exc
+                    raise AppError(
+                        "上传的文件其实是加密的 Settings 文件（a5c8fd3f...），不是 GameSave 存档；请核对 GameSave 文件名后再选择",
+                        status_code=400,
+                    ) from exc
+
+        if json_parse_exc is None and gamesave_bytes.lstrip().startswith(b"{"):
             if not isinstance(parsed_json, dict):
                 raise AppError("存档 JSON 顶层不是对象", status_code=400)
             if "objectId" in parsed_json and "sessionToken" in parsed_json and "cloudSave" not in parsed_json:
@@ -658,6 +672,8 @@ class SaveAdminService:
                     raise
                 except Exception:
                     pass
+                if json_parse_exc is not None:
+                    raise AppError(f"存档 JSON 解析失败: {json_parse_exc}", status_code=400) from json_parse_exc
                 target_hint = f"（预期文件名：{expected_gs_filename}）" if expected_gs_filename else ""
                 raise AppError(
                     f"使用源账号 {resolved_src_oid} 解密 GameSave 失败{target_hint}，请确认选中的是对应账号的 GameSave 文件",

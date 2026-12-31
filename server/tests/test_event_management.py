@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 
 from app.core.clock import get_loop_runtime_state, resolve_server_utc_now
-from app.services.save_codec import encrypt_game_save
+from app.services.save_codec import encrypt_game_save, encrypt_item_key, encrypt_settings_save
 from tests.conftest import build_lc_sign_headers
 
 
@@ -502,4 +502,60 @@ def test_import_save_backfills_season_data_and_restore_from_cloud_endpoint(
     assert rest_s0["in_sync"] is True
 
     assert client.delete(f"/admin/api/v1/saves/{imp_uid}").status_code == 200
+
+
+def test_encrypted_gamesave_and_settings_with_brace_iv_import(
+    client: TestClient, primary_user: dict[str, object]
+) -> None:
+    uid = str(primary_user["object_id"])
+    exp_bundle = client.get(f"/admin/api/v1/saves/{uid}/export").json()
+    raw_gs = copy.deepcopy(exp_bundle["cloudSave"]["cloudSave"])
+    raw_gs["data"]["data"]["profile"]["DisplayName"] = "IV撞大括号测试"
+    brace_iv = b"\x7b" + b"\x00" * 15
+
+    # Encrypted GameSave whose random IV starts with '{' (0x7b) must still decrypt cleanly
+    foreign_oid = "65797c78a5a5f27381eeb299"
+    enc_gs = encrypt_game_save(raw_gs, foreign_oid, iv=brace_iv)
+    r_gs = client.post(
+        "/admin/api/v1/saves/import",
+        json={
+            "gamesave_b64": base64.b64encode(enc_gs).decode("ascii"),
+            "source_object_id": foreign_oid,
+            "mode": "new",
+            "activate": False,
+        },
+    )
+    assert r_gs.status_code == 200
+    assert r_gs.json()["display_name"] == "IV撞大括号测试"
+
+    # Encrypted Settings whose random IV starts with '{' (0x7b) must still decrypt cleanly
+    dummy_key_b64 = encrypt_item_key(b"\x01" * 32, foreign_oid)
+    enc_settings = encrypt_settings_save(
+        {"data": {"purchasedItemData": {"Keys": {"main": dummy_key_b64}}}},
+        iv=brace_iv,
+    )
+    r_st = client.post(
+        "/admin/api/v1/packs/server/import-settings/preview",
+        json={
+            "settings_b64": base64.b64encode(enc_settings).decode("ascii"),
+            "source_object_id": foreign_oid,
+        },
+    )
+    assert r_st.status_code == 200
+    assert r_st.json()["file_format"] == "encrypted"
+
+    # Genuine malformed JSON with source_object_id must still report JSON parse error
+    r_bad = client.post(
+        "/admin/api/v1/saves/import",
+        json={
+            "gamesave_b64": base64.b64encode(b"{not-valid-json").decode("ascii"),
+            "source_object_id": foreign_oid,
+            "mode": "new",
+            "activate": False,
+        },
+    )
+    assert r_bad.status_code == 400
+    assert "存档 JSON 解析失败" in r_bad.json()["detail"]
+
+    assert client.delete(f"/admin/api/v1/saves/{r_gs.json()['object_id']}").status_code == 200
 

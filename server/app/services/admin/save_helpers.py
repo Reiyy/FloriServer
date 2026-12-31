@@ -65,19 +65,27 @@ def parse_userdata_json(userdata_bytes: bytes) -> dict[str, Any]:
 
 def parse_settings_json_or_encrypted(settings_bytes: bytes, save_codec: SaveCodec) -> tuple[dict[str, Any], str]:
     is_json = settings_bytes.lstrip().startswith(b"{")
-    file_format = "json" if is_json else "encrypted"
-    try:
-        if is_json:
+    if is_json:
+        try:
             settings_obj = json.loads(settings_bytes.decode("utf-8"))
-        else:
+            file_format = "json"
+        except (UnicodeDecodeError, json.JSONDecodeError) as json_exc:
+            # Random AES-CBC IV may start with 0x7b ('{'); fall back to decryption before failing.
+            try:
+                settings_obj = save_codec.decrypt_settings_save(settings_bytes)
+                file_format = "encrypted"
+            except Exception:
+                raise AppError(f"无法解密或解析 Settings 文件: {json_exc}", status_code=400) from json_exc
+    else:
+        file_format = "encrypted"
+        try:
             settings_obj = save_codec.decrypt_settings_save(settings_bytes)
-    except Exception as exc:
-        hint = (
-            "（请确认上传的是固定的 Settings 文件，而不是 GameSave 存档或 .userdata 文件）"
-            if not is_json
-            else ""
-        )
-        raise AppError(f"无法解密或解析 Settings 文件: {exc}{hint}", status_code=400) from exc
+        except Exception as exc:
+            raise AppError(
+                f"无法解密或解析 Settings 文件: {exc}"
+                "（请确认上传的是固定的 Settings 文件，而不是 GameSave 存档或 .userdata 文件）",
+                status_code=400,
+            ) from exc
 
     if not isinstance(settings_obj, dict):
         raise AppError("Settings 内容格式不正确，顶层不是 JSON 对象", status_code=400)
