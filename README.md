@@ -8,7 +8,7 @@ FloriServer 是 Rotaeno 的服务器模拟器。
 
 ## 兼容性
 
-目标版本：v3.1.0
+目标版本：v3.1.0 Tap国服
 
 ![WebUI](tools/Documentation/img/web.png)
 
