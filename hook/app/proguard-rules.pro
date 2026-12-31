@@ -1,0 +1,1 @@
+-keep class floriserver.helper.RotaenoHook { *; }

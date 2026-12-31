@@ -1,0 +1,20 @@
+[project]
+name = "floriserver"
+version = "1.0.0"
+description = "Clean, version-resilient local server emulator for Rotaeno"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Disable cacheprovider on SMB shares to avoid leftover pytest-cache-files-* directories.
+addopts = ["-p", "no:cacheprovider"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+exclude = [".venv", "webui", "app/static"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
